@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>코스피 · 코스닥 위젯</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR",
+                 "Apple SD Gothic Neo", Arial, sans-serif;
+    color: #222;
+  }
+  .card {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 22px 26px 18px;
+    background: #f7f6f5;
+    border-radius: 16px;
+  }
+  .title {
+    margin: 0 0 16px;
+    font-size: 24px;
+    line-height: 1.25;
+    font-weight: 750;
+    letter-spacing: -0.8px;
+  }
+  .rows { display: grid; gap: 12px; }
+  .row {
+    display: grid;
+    grid-template-columns: 78px 1fr auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .name {
+    font-size: 15px;
+    color: #555;
+    font-weight: 600;
+  }
+  .price {
+    text-align: right;
+    font-size: 22px;
+    font-weight: 750;
+    letter-spacing: -0.5px;
+    white-space: nowrap;
+  }
+  .change {
+    min-width: 76px;
+    text-align: right;
+    font-size: 14px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .up { color: #e04444; }
+  .down { color: #2672d8; }
+  .flat { color: #777; }
+  .meta {
+    margin-top: 15px;
+    padding-top: 11px;
+    border-top: 1px solid #e5e3e1;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11px;
+    color: #999;
+  }
+  .status {
+    font-size: 11px;
+    color: #999;
+    white-space: nowrap;
+  }
+  .loading { opacity: .55; }
+  .error {
+    font-size: 13px;
+    color: #888;
+    line-height: 1.5;
+  }
+  @media (max-width: 390px) {
+    .card { padding: 18px 20px 15px; }
+    .title { font-size: 21px; }
+    .row { grid-template-columns: 66px 1fr auto; }
+    .price { font-size: 19px; }
+    .change { min-width: 66px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1 class="title">코스피 · 코스닥</h1>
+
+  <div id="content" class="rows loading">
+    <div class="row">
+      <div class="name">KOSPI</div>
+      <div class="price">불러오는 중…</div>
+      <div class="change">—</div>
+    </div>
+    <div class="row">
+      <div class="name">KOSDAQ</div>
+      <div class="price">불러오는 중…</div>
+      <div class="change">—</div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <span id="updated">데이터 불러오는 중</span>
+    <span class="status">Yahoo Finance · 지연 데이터</span>
+  </div>
+</div>
+
+<script>
+const markets = [
+  { key: "kospi", name: "KOSPI", symbol: "%5EKS11" },
+  { key: "kosdaq", name: "KOSDAQ", symbol: "%5EKQ11" }
+];
+
+const REFRESH_MS = 60 * 1000;
+
+function yahooUrl(symbol) {
+  const target =
+    `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d`;
+  return `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`;
+}
+
+async function getMarket(market) {
+  const res = await fetch(yahooUrl(market.symbol), {
+    cache: "no-store"
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+  const data = await res.json();
+  const result = data?.chart?.result?.[0];
+  const meta = result?.meta;
+
+  if (!meta) throw new Error("시장 데이터 없음");
+
+  const price = Number(meta.regularMarketPrice);
+  const previous = Number(meta.chartPreviousClose ?? meta.previousClose);
+
+  if (!Number.isFinite(price)) throw new Error("가격 데이터 없음");
+
+  const change = Number.isFinite(previous) && previous !== 0
+    ? ((price - previous) / previous) * 100
+    : 0;
+
+  return { ...market, price, change };
+}
+
+function formatPrice(v) {
+  return v.toLocaleString("ko-KR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+}
+
+function formatChange(v) {
+  const sign = v > 0 ? "+" : "";
+  return `${sign}${v.toFixed(2)}%`;
+}
+
+function changeClass(v) {
+  if (v > 0) return "up";
+  if (v < 0) return "down";
+  return "flat";
+}
+
+function arrow(v) {
+  if (v > 0) return "▲";
+  if (v < 0) return "▼";
+  return "—";
+}
+
+async function update() {
+  const content = document.getElementById("content");
+  const updated = document.getElementById("updated");
+
+  try {
+    const results = await Promise.all(markets.map(getMarket));
+
+    content.classList.remove("loading");
+    content.innerHTML = results.map(m => `
+      <div class="row">
+        <div class="name">${m.name}</div>
+        <div class="price">${formatPrice(m.price)}</div>
+        <div class="change ${changeClass(m.change)}">
+          ${arrow(m.change)} ${formatChange(m.change)}
+        </div>
+      </div>
+    `).join("");
+
+    const now = new Date();
+    updated.textContent =
+      `${now.toLocaleDateString("ko-KR", {year:"numeric", month:"2-digit", day:"2-digit"})} ` +
+      `${now.toLocaleTimeString("ko-KR", {hour:"2-digit", minute:"2-digit"})} 기준`;
+  } catch (err) {
+    console.error(err);
+    content.classList.remove("loading");
+    content.innerHTML = `
+      <div class="error">
+        지수 데이터를 잠시 불러오지 못했습니다.<br>
+        잠시 후 자동으로 다시 시도합니다.
+      </div>
+    `;
+    updated.textContent = "연결 재시도 중";
+  }
+}
+
+update();
+setInterval(update, REFRESH_MS);
+</script>
+</body>
+</html>
