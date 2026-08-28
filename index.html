@@ -122,7 +122,8 @@ const REFRESH_MS = 60 * 1000;
 function yahooUrl(symbol) {
   const target =
     `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d`;
-  return `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`;
+
+  return `https://corsproxy.io/?url=${encodeURIComponent(target)}`;
 }
 
 async function getMarket(market) {
